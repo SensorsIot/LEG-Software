@@ -251,8 +251,8 @@ class EnergyCollector:
 
         # Step 5: Create community data point
         community_point = Point("community_energy") \
-            .field("total_consumption_kwh", total_consumption) \
-            .field("total_production_kwh", total_production) \
+            .field("total_consumption_kwh", float(total_consumption)) \
+            .field("total_production_kwh", float(total_production)) \
             .field("grid_import_kwh", float(grid_import)) \
             .field("grid_export_kwh", float(grid_export)) \
             .field("value_grid_import_ct", float(value_grid_import)) \
@@ -263,7 +263,14 @@ class EnergyCollector:
         points.append(community_point)
 
         # Step 6: Write all points to InfluxDB
-        self.write_api.write(bucket=INFLUX_BUCKET, record=points)
+        # A rejected point (e.g. field type conflict) must not kill the collector:
+        # a restart re-baselines every meter and loses the interval in progress.
+        try:
+            self.write_api.write(bucket=INFLUX_BUCKET, record=points)
+        except Exception as e:
+            logger.error(f"InfluxDB write failed, interval dropped: {e}")
+            self.current_interval.clear()
+            return
 
         logger.info(
             f"Stored: cons={total_consumption:.4f}kWh, prod={total_production:.4f}kWh, "
